@@ -1,0 +1,6 @@
+sherpa-onnx==1.13.8  # stay below 2.0: it skips words it does not know, such as names
+google-auth-oauthlib==1.6.0
+numpy==2.5.5
+PySide6==6.12.1
+requests==2.34.2
+sounddevice==0.5.6

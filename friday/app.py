@@ -1,0 +1,266 @@
+"""The window, the tray icon, and the worker that listens, thinks and speaks."""
+import json
+import logging
+import queue
+import subprocess
+import sys
+import threading
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from PySide6.QtCore import QLockFile, QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from . import config
+from .assistant import Assistant, Reply
+from .brain import Brain, BrainError
+from .contacts import Contacts
+from .desktop import Desktop
+from .gcal import Calendar, CalendarError
+
+UI = Path(__file__).parent / "ui"
+CORNER = (300, 330)
+log = logging.getLogger("friday")
+
+
+class Bridge(QObject):
+    """What the page can ask for."""
+    def __init__(self, window):
+        super().__init__()
+        self.window = window
+
+    @Slot()
+    def ready(self): self.window.page_ready()
+    @Slot(str)
+    def typed(self, text): self.window.worker.typed(text)
+    @Slot()
+    def press(self): self.window.worker.press()
+    @Slot()
+    def release(self): self.window.worker.release()
+    @Slot()
+    def shrink(self): self.window.place(True)
+    @Slot()
+    def expand(self): self.window.place(False)
+    @Slot()
+    def quit(self): QApplication.quit()
+
+
+class Worker(QObject):
+    """Does the slow things off the window's thread, one at a time and in order."""
+    show = Signal(str, object)        # a friday.* function on the page, and its argument
+    place = Signal(bool)              # True shrinks to the corner
+
+    def __init__(self, settings: config.Config):
+        super().__init__()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.settings, self.jobs = settings, queue.Queue()
+        self.ears = self.voice = None
+        self.recording = False
+        self._record = threading.Lock()
+        data = config.data_dir()
+        self.brain, self.calendar = Brain(settings.model), Calendar(data)
+        self.assistant = Assistant(self.brain, Desktop(), self.calendar, Contacts(data / "contacts", settings.country_code))
+
+    # Called from other threads.
+    def press(self):
+        if self.voice:
+            self.voice.hush()
+        with self._record:
+            if not self.ears or self.recording:
+                return
+            try:
+                self.ears.start()
+            except Exception:
+                log.exception("microphone")
+                self.jobs.put(("say", "I can't use the microphone. Check that Windows lets desktop apps use it."))
+                return
+            self.recording = True
+        self.show.emit("mode", "listening")
+
+    def release(self):
+        with self._record:
+            if not self.recording:
+                return
+            self.recording = False
+            sound = self.ears.stop()
+        self.show.emit("mode", "thinking")
+        self.jobs.put(("sound", sound))
+
+    def typed(self, text: str):
+        if self.voice:
+            self.voice.hush()
+        self.jobs.put(("text", text))
+
+    def connect_calendar(self):
+        self.jobs.put(("connect", None))
+
+    def run(self):
+        self._start_up()
+        while True:
+            kind, value = self.jobs.get()
+            try:
+                self._do(kind, value)
+            except Exception:
+                log.exception("job %s", kind)
+                self._say(Reply("Something went wrong, and I've written it in my log."))
+
+    def _start_up(self):
+        try:
+            from .voice import Ears, Voice
+            level = lambda v: self.show.emit("level", v)
+            self.voice = Voice(self.settings.voice, self.settings.voice_speed, level)
+            self.ears = Ears(level)
+        except Exception:
+            log.exception("speech")
+            self.show.emit("said", "I can't hear or speak yet. Run setup again to get the speech models. You can still type.")
+        problem = ""
+        try:
+            self._ensure_ollama()
+            self.brain.warm_up()
+        except BrainError as e:
+            problem = str(e)
+        if not self.recording:
+            self._say(Reply(problem or "Hi Rishi. I'm ready."))
+
+    def _ensure_ollama(self):
+        try:
+            self.brain.ping()
+            return
+        except BrainError:
+            pass
+        import shutil
+        import time
+        if exe := shutil.which("ollama") or next((str(p) for p in [Path.home() / "AppData/Local/Programs/Ollama/ollama.exe"] if p.exists()), None):
+            subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            for _ in range(40):
+                time.sleep(.5)
+                try:
+                    return self.brain.ping()
+                except BrainError:
+                    pass
+        self.brain.ping()
+
+    def _do(self, kind: str, value):
+        if kind == "connect":
+            try:
+                self.calendar.connect()
+                self._say(Reply("Your Google Calendar is connected."))
+            except CalendarError as e:
+                self._say(Reply(str(e)))
+            return
+        if kind == "say":
+            self._say(Reply(value))
+            return
+        self.show.emit("mode", "thinking")
+        text = value if kind == "text" else self.ears.text(value)
+        if not text:
+            self.show.emit("mode", "idle")
+            return
+        self.show.emit("heard", text)
+        self.show.emit("said", "")
+        self._say(self.assistant.handle(text))
+
+    def _say(self, reply: Reply):
+        self.show.emit("said", reply.say)
+        self.show.emit("card", reply.card)
+        if reply.window:
+            self.place.emit(reply.window == "corner")
+        if self.voice and not self.recording:
+            try:
+                self.voice.say(reply.say, lambda: self.show.emit("mode", "speaking"))
+            except Exception:
+                log.exception("speaker")
+        if not self.recording:
+            self.show.emit("mode", "idle")
+
+
+class Window(QWebEngineView):
+    def __init__(self, settings: config.Config):
+        super().__init__()
+        self.settings, self.worker, self.corner = settings, Worker(settings), False
+        self.loaded = False
+        self.setWindowTitle("Friday")
+        self.setWindowFlags(Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setContextMenuPolicy(Qt.NoContextMenu)
+        self.page().setBackgroundColor(Qt.transparent)
+        self.channel, self.bridge = QWebChannel(), Bridge(self)
+        self.channel.registerObject("app", self.bridge)
+        self.page().setWebChannel(self.channel)
+        self.worker.show.connect(self.tell)
+        self.worker.place.connect(self.place)
+        self.place(False)
+        self.load(QUrl.fromLocalFile(str(UI / "index.html")))
+
+    def tell(self, function: str, value=None):
+        if self.loaded:
+            self.page().runJavaScript(f"friday.{function}({json.dumps(value)})")
+
+    def page_ready(self):
+        self.loaded = True
+        self.tell("corner", self.corner)
+        self.tell("hotkey", " + ".join(part.strip().capitalize() for part in self.settings.hotkey.split("+")))
+        if not self.worker.thread.is_alive():
+            self.worker.thread.start()
+            self._listen_for_hotkey()
+
+    def _listen_for_hotkey(self):
+        if sys.platform != "win32":
+            return
+        from .keys import HoldKey
+        name = self.settings.hotkey
+        try:
+            self.hold = HoldKey(name, self.worker.press, self.worker.release,
+                                lambda: self.worker.jobs.put(("say", f"Another app is already using {name}. You can pick a different key in my settings.")))
+            self.hold.start()
+        except ValueError:
+            self.worker.jobs.put(("say", "I don't understand the shortcut key in my settings. You can still hold the orb to talk."))
+
+    def place(self, corner: bool):
+        self.corner = corner
+        screen = self.screen()
+        if corner:
+            area, (wide, high) = screen.availableGeometry(), CORNER
+            x = area.left() + 8 if "left" in self.settings.corner else area.right() - wide - 8
+            y = area.top() + 8 if "top" in self.settings.corner else area.bottom() - high - 8
+            self.setGeometry(x, y, wide, high)
+        else:
+            self.setGeometry(screen.geometry())
+        self.tell("corner", corner)
+        self.show()
+        if sys.platform == "win32":
+            from .keys import float_on_top
+            float_on_top(int(self.winId()), corner)
+        if not corner:
+            self.raise_()
+            self.activateWindow()
+
+
+def main() -> int:
+    data = config.data_dir()
+    logging.basicConfig(handlers=[RotatingFileHandler(data / "friday.log", maxBytes=500_000, backupCount=1, encoding="utf-8")],
+                        level=logging.WARNING, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    app = QApplication(sys.argv)
+    app.setApplicationName("Friday")
+    app.setQuitOnLastWindowClosed(False)
+    icon = QIcon(str(UI / "friday.ico"))
+    app.setWindowIcon(icon)
+    lock = QLockFile(str(data / "friday.lock"))
+    if not lock.tryLock(100):
+        return 0                                    # already running
+    window = Window(config.load())
+
+    tray, menu = QSystemTrayIcon(icon, app), QMenu()
+    menu.addAction("Show Friday", lambda: window.place(False))
+    menu.addAction("Connect Google Calendar", window.worker.connect_calendar)
+    menu.addAction("Open contacts and settings", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data))))
+    menu.addSeparator()
+    menu.addAction("Quit", app.quit)
+    tray.setContextMenu(menu)
+    tray.setToolTip("Friday")
+    tray.activated.connect(lambda why: window.place(False) if why == QSystemTrayIcon.Trigger else None)
+    tray.show()
+    return app.exec()

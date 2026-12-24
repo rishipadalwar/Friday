@@ -1,0 +1,40 @@
+// Connects the page to Python. Python calls friday.*; the page calls app.* back.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let app = null, hotkey = "Ctrl + Space", mode = "idle";
+  const label = () => ({ listening: "Listening", thinking: "Thinking", speaking: "", idle: `Hold ${hotkey} to talk`, loading: "Waking up" }[mode] ?? "");
+
+  window.friday = {
+    mode(next) { mode = next; orb.set(next === "loading" ? "thinking" : next); $("status").textContent = label(); if (next === "listening") $("heard").textContent = ""; },
+    level(v) { orb.level(v); },
+    hotkey(name) { hotkey = name; $("status").textContent = label(); },
+    heard(text) { $("heard").textContent = text; },
+    said(text) { $("said").textContent = text; },
+    card(rows) {
+      const card = $("card"); card.replaceChildren(); card.hidden = !rows || !rows.length; orb.lift(!card.hidden);
+      for (const [name, value] of rows || []) {
+        const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = name; dd.textContent = value; card.append(dt, dd);
+      }
+    },
+    corner(on) { document.documentElement.classList.toggle("corner", on); if (on) $("text").blur(); },
+  };
+  friday.mode("loading");
+
+  $("type").addEventListener("submit", (e) => {
+    e.preventDefault(); const text = $("text").value.trim(); $("text").value = "";
+    if (text && app) app.typed(text);
+  });
+  const inCorner = () => document.documentElement.classList.contains("corner");
+  let held = false;
+  $("orb").addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !app) return;
+    if (inCorner()) { app.expand(); return; }
+    held = true; $("orb").setPointerCapture(e.pointerId); app.press();
+  });
+  for (const name of ["pointerup", "pointercancel"]) $("orb").addEventListener(name, () => { if (held) { held = false; app.release(); } });
+  $("shrink").addEventListener("click", () => app && app.shrink());
+  $("quit").addEventListener("click", () => app && app.quit());
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && app && !inCorner()) app.shrink(); });
+
+  if (window.QWebChannel && window.qt) new QWebChannel(qt.webChannelTransport, (c) => { app = c.objects.app; app.ready(); });
+})();
