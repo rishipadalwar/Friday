@@ -113,6 +113,7 @@ class Assistant:
 
     @staticmethod
     def _pick(said: str, options: list):
+        said = re.sub(r"\b(first|second|third|fourth|fifth) one\b", r"\1", said)      # "the second one" isn't number one
         for n, pattern in enumerate((r"\b(first|one|1)\b", r"\b(second|two|2)\b", r"\b(third|three|3)\b", r"\b(fourth|four|4)\b", r"\b(fifth|five|5)\b")[:len(options)]):
             if len(said.split()) <= 4 and re.search(pattern, said):
                 return options[n][1]

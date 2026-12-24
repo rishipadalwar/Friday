@@ -43,7 +43,7 @@ def test_speech():
     ("at 7 in the morning", "07:00"), ("7 p.m.", "19:00"), ("half past six", "18:30"), ("quarter to nine", "08:45"), ("three o'clock", "15:00"), ("noon", "12:00"),
     ("midnight", "00:00"), ("at 12", "12:00"), ("at 9 tonight", "21:00"), ("in two hours", "12:00"), ("in 30 minutes", "10:30"), ("3 pm", "15:00"), ("at 14:30", "14:30"),
     ("on the 28th at 4", "16:00"), ("on December 28 at 4 for 30 minutes", "16:00"), ("at 6 in the evening", "18:00"), ("tomorrow morning at 6", "06:00"),
-    ("make it 90 minutes", None), ("on 28 December", None), ("from 5 pm to 6 pm", None), ("tomorrow", None), ("one more thing", None),
+    ("to 630.", "18:30"), ("at 1045", "10:45"), ("at 730 am", "07:30"), ("make it 90 minutes", None), ("on 28 December", None), ("from 5 pm to 6 pm", None), ("tomorrow", None), ("one more thing", None),
 ])
 def test_clock(words, expected):
     found = when.clock(words, datetime(2026, 12, 24, 10, 0))

@@ -72,6 +72,7 @@ def day(words: str, today: date) -> date | None:
 def clock(words: str, now: datetime) -> time | None:
     """The time of day in some words, or None unless there is exactly one."""
     s = " ".join(words.lower().replace("a.m.", "am").replace("p.m.", "pm").replace("o'clock", "oclock").split())
+    s = re.sub(r"\b(at|to|by|from) (\d|1[0-2])([0-5]\d)\b", r"\1 \2:\3", s)      # "6:30" is often heard as "630"
     if m := re.search(rf"\bin {_count} (hour|minute)s?\b", s) or re.search(r"\bin (half an) (hour)\b", s):
         ahead = timedelta(minutes=30) if m[1] == "half an" else timedelta(**{m[2] + "s": _number(m[1])})
         return (now + ahead).time().replace(second=0, microsecond=0)

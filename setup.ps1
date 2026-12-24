@@ -60,9 +60,10 @@ if ($SkipOllama) { Write-Host "Skipped" } else {
         winget install --id Ollama.Ollama --exact --silent --accept-package-agreements --accept-source-agreements
         if (-not (Test-Path $ollama)) { throw "Ollama didn't install. Get it from ollama.com/download, then run setup again." }
     }
-    for ($i = 0; $i -lt 30; $i++) {
+    # Ollama starts itself after installing, so give it 10 seconds before starting it here.
+    for ($i = 0; $i -lt 40; $i++) {
         try { Invoke-RestMethod http://127.0.0.1:11434/api/version | Out-Null; break } catch {
-            if ($i -eq 0) { Start-Process $ollama serve -WindowStyle Hidden }
+            if ($i -eq 10) { Start-Process $ollama serve -WindowStyle Hidden }
             Start-Sleep 1
         }
     }

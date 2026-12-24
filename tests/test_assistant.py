@@ -209,3 +209,9 @@ def test_email(f):
     ask(f, "email Rahul", {"action": "write_email", "to": "Rahul", "subject": "Hi", "body": "Hello"})
     assert f.desktop.log == [("gmail", "rahul@example.com", "Hi", "Hello")]
     assert "don't have an email address" in ask(f, "email my boss", {"action": "write_email", "to": "boss", "subject": "Hi", "body": "Hello"}).say
+
+
+@pytest.mark.parametrize("answer, name", [("The second one", "Aman Gill"), ("the first one", "Aman Khan"), ("two", "Aman Gill"), ("one", "Aman Khan")])
+def test_picks_the_person_you_chose(f, answer, name):
+    ask(f, "message Aman hi", msg("Aman", "hi"))
+    assert ask(f, answer).say.startswith(f"To {name}:")
