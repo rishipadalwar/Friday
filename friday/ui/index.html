@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Friday</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="orb" aria-label="Hold to talk to Friday"></canvas>
+<main id="hud">
+  <p id="status" role="status"></p>
+  <p id="heard"></p>
+  <p id="said" aria-live="polite"></p>
+  <dl id="card" hidden></dl>
+  <form id="type">
+    <input id="text" type="text" autocomplete="off" spellcheck="false" aria-label="Type to Friday" placeholder="Type to Friday">
+  </form>
+</main>
+<nav id="window">
+  <button id="shrink" title="Shrink to the corner (Esc)" aria-label="Shrink to the corner"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
+  <button id="quit" title="Quit Friday" aria-label="Quit Friday"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+</nav>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="orb.js"></script>
+<script src="hud.js"></script>
+</body>
+</html>

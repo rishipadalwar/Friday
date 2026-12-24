@@ -1,0 +1,12 @@
+.venv/
+models/
+__pycache__/
+.pytest_cache/
+
+# Private files belong in %APPDATA%\Friday, never here
+contacts*.csv
+*.vcf
+google-*.json
+client_secret*.json
+settings.toml
+screens/

@@ -1,0 +1,29 @@
+name: Windows
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Friday's own setup, without the language model
+        shell: powershell
+        run: ./setup.ps1 -SkipOllama
+      - name: Test
+        shell: powershell
+        run: |
+          .venv\Scripts\python.exe -m pip install -q pytest
+          .venv\Scripts\python.exe -m pytest -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: screens/
+          if-no-files-found: ignore
