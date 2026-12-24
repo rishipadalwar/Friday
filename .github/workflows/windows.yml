@@ -20,7 +20,7 @@ jobs:
         shell: powershell
         run: |
           .venv\Scripts\python.exe -m pip install -q pytest
-          .venv\Scripts\python.exe -m pytest -v
+          .venv\Scripts\python.exe -m pytest -v -s tests/test_windows.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

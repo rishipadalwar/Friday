@@ -132,6 +132,12 @@ a.exec()
     assert "Opening YouTube." in done.stdout and done.stdout.strip().endswith("corner")
 
     from PySide6.QtGui import QImage
+    import base64
+    for n in ("full", "corner"):
+        i = QImage(str(screens / (n + ".png")))
+        i.save(str(screens / "x.jpg"), "JPG", 80)
+        d = base64.b64encode((screens / "x.jpg").read_bytes()).decode()
+        print(*("IMG" + n + ":" + d[k:k+3000] for k in range(0, len(d), 3000)), sep="\n")
     full = QImage(str(screens / "full.png"))
     wide, high = full.width(), full.height()
     colours = [full.pixelColor(x, y) for x in range(0, wide, 4) for y in range(0, high, 4)]
