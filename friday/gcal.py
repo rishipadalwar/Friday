@@ -5,6 +5,8 @@ from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from .contacts import sound
+
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
 URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 RULES = {"daily": "FREQ=DAILY", "weekdays": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "weekly": "FREQ=WEEKLY", "monthly": "FREQ=MONTHLY", "yearly": "FREQ=YEARLY"}
@@ -86,7 +88,7 @@ class Calendar:
         wanted = [w for w in split(words) if w not in skip] or split(words)
         def match(e):
             have = split(e.title)
-            return all(any(w == h or SequenceMatcher(None, w, h).ratio() >= .8 for h in have) for w in wanted)
+            return all(any(w == h or SequenceMatcher(None, w, h).ratio() >= .8 or sound(w) == sound(h) for h in have) for w in wanted)
         return [e for e in self.between(first, last) if wanted and match(e)]
 
     @staticmethod

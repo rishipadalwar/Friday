@@ -1,6 +1,5 @@
 """Turns a sentence into exactly one action from a fixed list, using a local model."""
 import json
-from datetime import datetime
 
 import requests
 
@@ -101,8 +100,8 @@ class Brain:
         """Load the model and read the prompt, so the first real request is quick."""
         self._chat([*START, {"role": "user", "content": "Hello"}], 300, num_predict=1)
 
-    def think(self, text: str, history: list, now: datetime, waiting: str = "") -> dict:
-        note = f"[It is {now:%H:%M}.{' ' + waiting if waiting else ''}]\n"
+    def think(self, text: str, history: list, waiting: str = "") -> dict:
+        note = f"[{waiting}]\n" if waiting else ""
         messages = [*START, *history, {"role": "user", "content": note + text}]
         try:
             action = json.loads(self._chat(messages, 120))

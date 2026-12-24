@@ -130,3 +130,12 @@ a.exec()
     log = tmp_path / "data" / "friday.log"
     print(log.read_text(encoding="utf-8") if log.exists() else "")
     assert "Opening YouTube." in done.stdout and done.stdout.strip().endswith("corner")
+
+    from PySide6.QtGui import QImage
+    full = QImage(str(screens / "full.png"))
+    wide, high = full.width(), full.height()
+    colours = [full.pixelColor(x, y) for x in range(0, wide, 4) for y in range(0, high, 4)]
+    assert full.pixelColor(wide // 2, int(high * .46)).lightness() > 120, "the orb isn't in the middle"
+    assert all(full.pixelColor(x, high - 6).lightness() < 12 for x in (5, wide - 5)), "the background isn't black"
+    vivid = [c for c in colours if c.saturation() > 60 and c.lightness() > 25]
+    assert len(vivid) > 1000 and not [c for c in vivid if not 170 <= c.hue() <= 225], "a colour that isn't blue or cyan"

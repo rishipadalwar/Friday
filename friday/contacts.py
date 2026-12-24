@@ -22,7 +22,7 @@ def plain(text: str) -> str:
 
 def sound(text: str) -> str:
     """A rough spelling by sound, so "Preeya" and "Priya" come out the same."""
-    for a, b in (("ph", "f"), ("ee", "i"), ("oo", "u"), ("ou", "u"), ("w", "v"), ("y", "i"), ("z", "s"), ("ck", "k"), ("c", "k"), ("h", "")):
+    for a, b in (("ph", "f"), ("ee", "i"), ("oo", "u"), ("ou", "u"), ("w", "v"), ("y", "i"), ("z", "s"), ("j", "g"), ("ck", "k"), ("c", "k"), ("h", "")):
         text = text.replace(a, b)
     return re.sub(r"(.)\1+", r"\1", text)
 

@@ -69,6 +69,43 @@ def day(words: str, today: date) -> date | None:
     return None
 
 
+def clock(words: str, now: datetime) -> time | None:
+    """The time of day in some words, or None unless there is exactly one."""
+    s = " ".join(words.lower().replace("a.m.", "am").replace("p.m.", "pm").replace("o'clock", "oclock").split())
+    if m := re.search(rf"\bin {_count} (hour|minute)s?\b", s) or re.search(r"\bin (half an) (hour)\b", s):
+        ahead = timedelta(minutes=30) if m[1] == "half an" else timedelta(**{m[2] + "s": _number(m[1])})
+        return (now + ahead).time().replace(second=0, microsecond=0)
+    hour = r"(\d{1,2}|" + "|".join(list(NUMBERS)[1:13]) + ")"
+    part = r"(?: ?(am|pm|oclock|in the morning|in the afternoon|in the evening|at night|tonight|this (?:morning|afternoon|evening)))?"
+    found = set()
+    for m in re.finditer(rf"\b(half past|quarter past|quarter to) {hour}\b{part}", s):
+        base = _number(m[2]) * 60 + {"half past": 30, "quarter past": 15, "quarter to": -15}[m[1]]
+        found.add((base // 60, base % 60, m[3] or ""))
+    s = re.sub(rf"\b(half past|quarter past|quarter to) {hour}\b{part}", " ", s)
+    minute = r"(?:[:. ](\d{2})\b| (fifteen|thirty|forty five|forty-five)\b)?"
+    spoken = {"fifteen": 15, "thirty": 30, "forty five": 45, "forty-five": 45}
+    for m in re.finditer(rf"(\bat |\bto |\bby |^)?\b{hour}\b{minute}{part}(?! ?(?:st|nd|rd|th|minutes?|hours?|days?|weeks?|people|{'|'.join(MONTHS)})\b)", s):
+        if m[1] or m[3] or m[5]:
+            found.add((_number(m[2]), int(m[3] or spoken.get(m[4], 0)), m[5] or ""))
+        elif m[4]:
+            found.add((_number(m[2]), spoken[m[4]], ""))
+    if re.search(r"\b(noon|midday)\b", s):
+        found.add((12, 0, "pm"))
+    if re.search(r"\bmidnight\b", s):
+        found.add((0, 0, "24"))
+    if len(found) != 1:
+        return None
+    h, m, half = found.pop()
+    if not half or half == "oclock":
+        # Nobody said which half of the day, so look for it elsewhere, then assume 8 in the morning to 8 at night.
+        half = "am" if "morning" in s else "pm" if re.search(r"\b(afternoon|evening|night|tonight)\b", s) or h < 8 else ""
+    if h > 23 or m > 59:
+        return None
+    if half not in ("", "24") and h <= 12:
+        h = h % 12 + (0 if half == "am" or "morning" in half else 12)
+    return time(h, m)
+
+
 def span(words: str, today: date) -> tuple[date, date]:
     """First and last day meant by some words. Today if they name none."""
     s = words.lower()

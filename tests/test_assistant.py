@@ -13,7 +13,7 @@ NOW = datetime(2026, 12, 24, 10, 0)     # a Thursday
 class Brain:
     """Returns whatever the test queued."""
     def __init__(self): self.next, self.notes = [], []
-    def think(self, text, history, now, waiting=""):
+    def think(self, text, history, waiting=""):
         self.notes.append(waiting)
         return self.next.pop(0)
 
@@ -79,7 +79,7 @@ def test_refusals_never_send(f, words):
     assert not sent(f) and f.waiting is None
 
 
-@pytest.mark.parametrize("words", ["Send a message to Priya", "should I send it", "send it tomorrow", "when will you send it", "don't you dare send it"])
+@pytest.mark.parametrize("words", ["Send a message to Priya", "sand castle", "should I send it", "send it tomorrow", "when will you send it", "don't you dare send it"])
 def test_sentences_with_send_in_them_are_not_the_go_ahead(f, words):
     ask(f, "tell Rahul hi", msg("Rahul", "hi"))
     ask(f, words, {"action": "reply", "text": "Hm."})
@@ -122,6 +122,11 @@ def test_failed_send_keeps_the_draft(f):
     assert r.say == "not sent" and r.card
     f.desktop.fail = False
     assert ask(f, "send").say == "Sent to Rahul Sharma."
+
+
+def test_misheard_send(f):
+    ask(f, "tell Rahul hi", msg("Rahul", "hi"))
+    assert ask(f, "Sand it.").say == "Sent to Rahul Sharma."
 
 
 def test_old_draft_expires(f):
@@ -177,6 +182,14 @@ def test_move_and_delete_ask_first(f):
     assert not f.calendar.log
     ask(f, "yes, delete it")
     assert f.calendar.log[0][0] == "delete"
+
+
+def test_time_comes_from_your_words_not_the_model(f):
+    r = ask(f, "move the dentist to Monday at 11", change("dentist", "", "Monday", "11:05"))
+    assert "Monday, 28 December, 11 AM to noon" in r.say
+    f.calendar.events[0].title = "Gym"
+    assert "Delete Gym" in ask(f, "cancel Jim", {"action": "calendar_delete", "event": "Jim", "day": ""}).say
+    assert f.handle("What's the time?").say == "It's 10 AM."
 
 
 def test_moving_to_midnight_works(f):

@@ -18,7 +18,8 @@ from .gcal import CalendarError, Event
 FORGET_AFTER = timedelta(minutes=5)
 
 POLITE = r"(?:(?:ok|okay|yes|yeah|yep|please|friday|hey|alright|and|now|just|sure|go ahead) )*"
-SEND = re.compile(POLITE + r"(?:send(?: (?:it|this|that|the message|message|now))*|hit send|press send)(?: (?:please|friday|now|to (?:him|her|them)))*")
+# "Sand it" and "sent it" are how speech recognition sometimes hears "send it".
+SEND = re.compile(POLITE + r"(?:(?:send|sent|sand)(?: (?:it|this|that|the message|message|now))*|hit send|press send)(?: (?:please|friday|now|to (?:him|her|them)))*")
 YES = r"(?:(?:yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|correct|right|perfect|please|please do|do it|go ahead|that's right|that is right|sounds good|friday{extra})(?: |$))+"
 YES_TO = {"calendar_add": "|add it|book it|save it", "calendar_change": "|move it|change it", "calendar_delete": "|delete it|remove it"}
 NO = re.compile(POLITE + r"(?:no|nope|nah|cancel|cancel that|stop|don't|do not|don't send(?: it)?|do not send(?: it)?|never mind|nevermind|forget it|leave it|discard(?: it)?|delete it|scrap it)(?: (?:please|thanks|thank you|friday|don't|cancel(?: it| that)?|send(?: it)?))*")
@@ -126,6 +127,10 @@ class Assistant:
         if m := OPEN.fullmatch(said):
             if app := APP_NAMES.get(m[1]):
                 return self.do_open_app(app=app)
+        if re.fullmatch(r"(?:what's|what is|tell me|what) (?:the )?time(?: is it)?(?: now| right now)?(?: please)?", said):
+            return Reply(f"It's {when.say_time(self.now())}.")
+        if re.fullmatch(r"(?:what's|what is|tell me|what) (?:(?:the|today's) )?(?:date|day)(?: is it)?(?: today)?(?: please)?", said):
+            return Reply(f"It's {when.say_day(self.now().date(), self.now().date()).removeprefix('today, ')}.")
         if GROW.fullmatch(said):
             return Reply("I'm here.", window="full")
         if SHRINK.fullmatch(said):
@@ -133,7 +138,7 @@ class Assistant:
         return None
 
     def _think(self, text: str) -> Reply:
-        action = self.brain.think(text, self.history[-8:], self.now(), self.waiting.note if self.waiting else "")
+        action = self.brain.think(text, self.history[-8:], self.waiting.note if self.waiting else "")
         name = action["action"]
         # Small models sometimes call a correction to an unsaved event a change to a saved one.
         if self.waiting and self.waiting.action.get("action") == "calendar_add" and name == "calendar_change":
@@ -243,8 +248,11 @@ class Assistant:
         on = (when.day(day, today) if self._said(day) else None) or when.day(self._text, today)
         if not on and editing:
             on = date.fromisoformat(old["on"])
-        if not self._time_said(start_time) and not editing:
-            start_time = ""
+        heard_time = when.clock(self._text, self.now())
+        if heard_time:
+            start_time = f"{heard_time:%H:%M}"
+        elif not self._time_said(start_time):
+            start_time = old["start_time"] if editing else ""
         if not on:
             if not start_time:
                 return self._need_day(title, "What day and time")
@@ -323,6 +331,8 @@ class Assistant:
 
     def do_calendar_change(self, event: str, day: str, new_day: str, new_time: str, new_minutes: int, new_title: str) -> Reply:
         heard, said_new_day, time_said = self._text.lower(), self._said(new_day), self._time_said(new_time)
+        if heard_time := when.clock(self._text, self.now()):
+            new_time, time_said = f"{heard_time:%H:%M}", True
         if not re.search(r"\b(rename|call|title|name)\b", heard):
             new_title = ""
         if not re.search(r"\b(minutes?|hours?|long|longer|shorter)\b", heard):
