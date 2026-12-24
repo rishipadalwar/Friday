@@ -138,4 +138,6 @@ a.exec()
     assert full.pixelColor(wide // 2, int(high * .46)).lightness() > 120, "the orb isn't in the middle"
     assert all(full.pixelColor(x, high - 6).lightness() < 12 for x in (5, wide - 5)), "the background isn't black"
     vivid = [c for c in colours if c.saturation() > 60 and c.lightness() > 25]
+    corner = QImage(str(screens / "corner.png"))
+    print("orb colours", min(c.hue() for c in vivid), max(c.hue() for c in vivid), "corner picture", corner.width(), corner.height())
     assert len(vivid) > 1000 and not [c for c in vivid if not 170 <= c.hue() <= 225], "a colour that isn't blue or cyan"

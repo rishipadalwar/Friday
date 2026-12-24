@@ -8,8 +8,8 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtCore import QLockFile, QObject, Qt, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtCore import QLockFile, QObject, QRectF, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainterPath, QRegion
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -22,7 +22,8 @@ from .desktop import Desktop
 from .gcal import Calendar, CalendarError
 
 UI = Path(__file__).parent / "ui"
-CORNER = (300, 330)
+CORNER = (300, 340)
+ORB = (30, 0, 240, 240)              # where the round orb sits in the small window
 log = logging.getLogger("friday")
 
 
@@ -46,6 +47,8 @@ class Bridge(QObject):
     def expand(self): self.window.place(False)
     @Slot()
     def quit(self): QApplication.quit()
+    @Slot(float, float, float, float)
+    def caption(self, x, y, wide, high): self.window.caption = QRectF(x, y, wide, high); self.window.cut_out()
 
 
 class Worker(QObject):
@@ -181,12 +184,11 @@ class Window(QWebEngineView):
     def __init__(self, settings: config.Config):
         super().__init__()
         self.settings, self.worker, self.corner = settings, Worker(settings), False
-        self.loaded = False
+        self.loaded, self.caption = False, QRectF()
         self.setWindowTitle("Friday")
         self.setWindowFlags(Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
         self.setContextMenuPolicy(Qt.NoContextMenu)
-        self.page().setBackgroundColor(Qt.transparent)
+        self.page().setBackgroundColor(QColor("black"))
         self.channel, self.bridge = QWebChannel(), Bridge(self)
         self.channel.registerObject("app", self.bridge)
         self.page().setWebChannel(self.channel)
@@ -219,6 +221,18 @@ class Window(QWebEngineView):
         except ValueError:
             self.worker.jobs.put(("say", "I don't understand the shortcut key in my settings. You can still hold the orb to talk."))
 
+    def cut_out(self):
+        """In the corner, cut the window to the orb and its caption, so nothing else covers your apps."""
+        if not self.corner:
+            self.clearMask()
+            return
+        shape = QRegion(*ORB, QRegion.Ellipse)
+        if self.caption.height() > 4:
+            pill = QPainterPath()
+            pill.addRoundedRect(self.caption, 10, 10)
+            shape += QRegion(pill.toFillPolygon().toPolygon())
+        self.setMask(shape)
+
     def place(self, corner: bool):
         self.corner = corner
         screen = self.screen()
@@ -230,6 +244,7 @@ class Window(QWebEngineView):
         else:
             self.setGeometry(screen.geometry())
         self.tell("corner", corner)
+        self.cut_out()
         self.show()
         if sys.platform == "win32":
             from .keys import float_on_top

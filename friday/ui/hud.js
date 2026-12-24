@@ -24,6 +24,7 @@
     e.preventDefault(); const text = $("text").value.trim(); $("text").value = "";
     if (text && app) app.typed(text);
   });
+  new ResizeObserver(() => { const r = $("said").getBoundingClientRect(); if (app) app.caption(r.x, r.y, r.width, r.height); }).observe($("said"));
   const inCorner = () => document.documentElement.classList.contains("corner");
   let held = false;
   $("orb").addEventListener("pointerdown", (e) => {

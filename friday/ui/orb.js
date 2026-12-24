@@ -2,7 +2,7 @@
 // very end on a single blue -> cyan -> white ramp, so no other hue can appear.
 (() => {
   const canvas = document.getElementById("orb");
-  const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
+  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
   if (!gl) { window.orb = { set() {}, level() {}, lift() {} }; return; }
   const halfFloat = !!gl.getExtension("EXT_color_buffer_float") || !!gl.getExtension("EXT_color_buffer_half_float");
 
@@ -88,11 +88,12 @@
   precision highp float; in vec2 vUV; uniform sampler2D uTex; uniform vec2 uStep; out float o;
   void main(){ float s=0.,w=0.; for(int i=-6;i<=6;i++){ float g=exp(-float(i*i)/14.); s+=g*min(texture(uTex,vUV+uStep*float(i)).r,12.); w+=g; } o=s/w; }`;
   const FINAL_F = `#version 300 es
-  precision highp float; in vec2 vUV; uniform sampler2D uTex,uB1,uB2; uniform float uClear; out vec4 o;
+  precision highp float; in vec2 vUV; uniform sampler2D uTex,uB1,uB2; uniform float uCorner; out vec4 o;
   void main(){ float I=texture(uTex,vUV).r+.55*texture(uB1,vUV).r+.5*texture(uB2,vUV).r;
-    vec2 e=smoothstep(vec2(0.),vec2(.10),vUV)*smoothstep(vec2(0.),vec2(.10),1.-vUV); I*=mix(mix(.12,1.,smoothstep(.12,.30,vUV.y)),e.x*e.y,uClear); // quiet behind the text
+    float edge=smoothstep(1.,.62,length(vUV*2.-1.));
+    I*=mix(mix(.12,1.,smoothstep(.12,.30,vUV.y)),edge,uCorner); // quiet behind the text
     vec3 c=1.-exp(-vec3(.30*I*I/(I+2.5),.86*I,1.5*I)); c*=.35+.65*c;
-    o=vec4(c,mix(1.,max(c.b,c.g),uClear)); }`;
+    o=vec4(c,1.); }`;
 
   function program(v, f) {
     const p = gl.createProgram();
@@ -212,7 +213,7 @@
     gl.disable(gl.BLEND);
     blur(targets[0], targets[1], targets[2]); blur(targets[2], targets[3], targets[4]);
     into(null); gl.useProgram(P.final.p); bind(0, targets[0], P.final.u.uTex); bind(1, targets[2], P.final.u.uB1); bind(2, targets[4], P.final.u.uB2);
-    gl.uniform1f(P.final.u.uClear, corner ? 1 : 0); quad();
+    gl.uniform1f(P.final.u.uCorner, corner ? 1 : 0); quad();
   }
 
   let last = 0, frozen = false;
