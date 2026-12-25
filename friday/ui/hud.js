@@ -4,17 +4,30 @@
   let app = null, hotkey = "Ctrl + Space", mode = "idle";
   const label = () => ({ listening: "Listening", thinking: "Thinking", speaking: "", idle: `Hold ${hotkey} to talk`, loading: "Waking up" }[mode] ?? "");
 
+  // Words fade once Friday goes quiet. A question that is waiting for an answer stays, for as long as she remembers it.
+  let waiting = false, timer = 0;
+  function rest() {
+    clearTimeout(timer); $("hud").classList.remove("fading");
+    if (mode !== "idle") return;
+    timer = setTimeout(() => {
+      $("hud").classList.add("fading");
+      timer = setTimeout(() => { $("heard").textContent = $("said").textContent = ""; friday.card([]); }, 600);
+    }, waiting ? 300000 : $("card").hidden ? 8000 : 20000);
+  }
+
   window.friday = {
-    mode(next) { mode = next; orb.set(next === "loading" ? "thinking" : next); $("status").textContent = label(); if (next === "listening") $("heard").textContent = ""; },
+    waiting(on) { waiting = on; rest(); },
+    mode(next) { mode = next; orb.set(next === "loading" ? "thinking" : next); $("status").textContent = label(); if (next === "listening") $("heard").textContent = ""; rest(); },
     level(v) { orb.level(v); },
     hotkey(name) { hotkey = name; $("status").textContent = label(); },
     heard(text) { $("heard").textContent = text; },
-    said(text) { $("said").textContent = text; },
+    said(text) { $("said").textContent = text; rest(); },
     card(rows) {
       const card = $("card"); card.replaceChildren(); card.hidden = !rows || !rows.length; orb.lift(!card.hidden);
       for (const [name, value] of rows || []) {
         const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = name; dd.textContent = value; card.append(dt, dd);
       }
+      rest();
     },
     corner(on) { document.documentElement.classList.toggle("corner", on); if (on) $("text").blur(); },
   };

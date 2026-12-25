@@ -169,6 +169,7 @@ class Worker(QObject):
     def _say(self, reply: Reply):
         self.show.emit("said", reply.say)
         self.show.emit("card", reply.card)
+        self.show.emit("waiting", self.assistant.waiting is not None)
         if reply.window:
             self.place.emit(reply.window == "corner")
         if self.voice and not self.recording:

@@ -17,6 +17,7 @@ body { font: 400 20px/1.45 "Segoe UI Variable Display", "Segoe UI", system-ui, s
 #heard { font-size: 17px; color: var(--soft); overflow-wrap: anywhere; }
 #said { text-wrap: balance; overflow-wrap: anywhere; max-height: 5.8em; overflow: hidden; }
 p:empty:not(#status) { display: none; }
+.fading :is(#heard, #said, #card) { opacity: 0; transition: opacity .6s; }
 
 #card {
   display: grid; grid-template-columns: auto 1fr; gap: 4px 18px; margin-top: 8px; padding: 14px 20px;
