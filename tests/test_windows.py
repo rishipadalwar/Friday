@@ -106,6 +106,8 @@ def test_window_draws_and_answers(tmp_path):
     screens = ROOT / "screens"
     screens.mkdir(exist_ok=True)
     script = tmp_path / "drive.py"
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "settings.toml").write_text("speak = false\n")
     script.write_text(f"""
 import sys
 from PySide6.QtCore import QTimer

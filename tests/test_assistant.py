@@ -215,3 +215,51 @@ def test_email(f):
 def test_picks_the_person_you_chose(f, answer, name):
     ask(f, "message Aman hi", msg("Aman", "hi"))
     assert ask(f, answer).say.startswith(f"To {name}:")
+
+
+@pytest.fixture
+def s(f, tmp_path, monkeypatch):
+    """Friday with real settings, kept in a temporary folder."""
+    monkeypatch.setenv("FRIDAY_DATA", str(tmp_path / "data"))
+    from friday import config
+    f.settings = config.load()
+    def tune(name, value):
+        setattr(f.settings, name, value)
+        config.save(name, value)
+    f.tune = tune
+    return f
+
+
+def volume(change, percent=0): return {"action": "set_volume", "change": change, "percent": percent}
+
+
+@pytest.mark.parametrize("text, action, level", [
+    ("reduce your volume", volume("down"), 80), ("reduce the volume to 30%", volume("down", 30), 30), ("turn it down by 50", volume("down", 50), 50),
+    ("set your volume to 40", volume("set", 70), 40), ("half volume", volume("set", 50), 50), ("make it louder", volume("up"), 100),
+])
+def test_volume(s, text, action, level):
+    from friday import config
+    ask(s, text, action)
+    assert s.settings.volume == config.load().volume == level
+
+
+@pytest.mark.parametrize("text", ["don't speak just text", "Don't speak, just text.", "mute yourself", "Text only please", "stop talking"])
+def test_text_only_and_back(s, text):
+    from friday import config
+    ask(s, text)
+    assert config.load().speak is False
+    ask(s, "Speak again.")
+    assert config.load().speak is True
+
+
+def test_settings_keep_a_waiting_message_and_the_file(s, tmp_path):
+    from friday import config
+    path = tmp_path / "data" / "settings.toml"
+    path.write_text('# mine\nvoice = "emma"  \nvoice_speed = 1.05\n', encoding="utf-8")       # from before volume existed
+    ask(s, "message Priya hi", msg("Priya", "hi"))
+    ask(s, "use another voice", {"action": "set_voice", "voice": "another"})
+    ask(s, "slower", {"action": "set_speed", "change": "slower"})
+    ask(s, "quieter", volume("down"))
+    now = config.load()
+    assert (now.voice, now.voice_speed, now.volume) == ("isabella", .9, 80) and path.read_text(encoding="utf-8").startswith("# mine\n")
+    assert ask(s, "send").say == "Sent to Priya Nair."

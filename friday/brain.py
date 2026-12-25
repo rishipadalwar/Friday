@@ -7,6 +7,8 @@ OLLAMA = "http://127.0.0.1:11434"
 
 APPS = ["whatsapp", "vscode", "brave", "files", "youtube", "gmail", "calendar"]
 FOLDERS = ["home", "desktop", "documents", "downloads", "pictures", "music", "videos"]
+VOICES = ["emma", "isabella", "bella", "nicole", "sarah", "sky"]
+CORNERS = ["bottom-right", "bottom-left", "top-right", "top-left"]
 REPEATS = ["never", "daily", "weekdays", "weekly", "monthly", "yearly"]
 
 TEXT = {"type": "string"}
@@ -24,6 +26,11 @@ ACTIONS = {
     "calendar_list": {"days": TEXT},
     "calendar_change": {"event": TEXT, "day": TEXT, "new_day": TEXT, "new_time": TIME, "new_minutes": {"type": "integer"}, "new_title": TEXT},
     "calendar_delete": {"event": TEXT, "day": TEXT},
+    "set_volume": {"change": {"enum": ["up", "down", "set"]}, "percent": {"type": "integer"}},
+    "set_speaking": {"speak": {"type": "boolean"}},
+    "set_voice": {"voice": {"enum": [*VOICES, "another"]}},
+    "set_speed": {"change": {"enum": ["faster", "slower", "normal"]}},
+    "set_corner": {"corner": {"enum": CORNERS}},
     "ask": {"question": TEXT},
     "reply": {"text": TEXT},
 }
@@ -45,6 +52,11 @@ Actions:
 - calendar_list: say what is on the calendar. "days" is the day or days in Rishi's own words.
 - calendar_change: move, rename or resize an existing event. "event" is a word or two from its name. "day" is the day it is on now, in his words, or "" if he didn't say. "new_day" is the day it moves to, in his words. Leave every new_ field "" (or 0) unless it changes.
 - calendar_delete: cancel an existing event. "day" is the day it is on, in his words, or "" if he didn't say.
+- set_volume: how loud you speak. "change" is "set" when he gives a level, otherwise "up" or "down". "percent" is the number he says, or 0.
+- set_speaking: false when he wants you quiet, muted or answering in text only. true when he wants to hear you again.
+- set_voice: change your voice. emma and isabella are British; bella, nicole, sarah and sky are American. "another" if he doesn't say which.
+- set_speed: how fast you speak.
+- set_corner: which corner of the screen you sit in.
 - ask: ask one short question when you can't tell what Rishi wants.
 - reply: chat, or answer a question from general knowledge, in one or two short spoken sentences with no lists or symbols.
 
@@ -64,7 +76,10 @@ EXAMPLES = [
     ("put a call with the bank on Monday at 4.30", {"action": "calendar_add", "title": "Call with the bank", "day": "Monday", "start_time": "16:30", "minutes": 60, "repeat": "never"}),
     ("push the bank call to 6 on Thursday", {"action": "calendar_change", "event": "bank", "day": "", "new_day": "Thursday", "new_time": "18:00", "new_minutes": 0, "new_title": ""}),
     ("how many legs does a spider have", {"action": "reply", "text": "A spider has eight legs."}),
-    ("shut down my computer", {"action": "reply", "text": "I can't do that. I can open apps, write messages and emails, and look after your calendar."}),
+    ("you're too loud", {"action": "set_volume", "change": "down", "percent": 0}),
+    ("I can barely hear you", {"action": "set_volume", "change": "up", "percent": 0}),
+    ("don't talk, just write", {"action": "set_speaking", "speak": False}),
+    ("shut down my computer", {"action": "reply", "text": "I can't do that. I can open apps, write messages and emails, look after your calendar, and change my own settings."}),
 ]
 START = [{"role": "system", "content": PROMPT}]
 for _said, _action in EXAMPLES:
@@ -76,7 +91,7 @@ class Brain:
         self.model, self.url = model, url
 
     def _chat(self, messages, timeout, **options):
-        body = {"model": self.model, "messages": messages, "stream": False, "think": False, "keep_alive": "30m",
+        body = {"model": self.model, "messages": messages, "stream": False, "think": False, "keep_alive": "10m",
                 "format": SCHEMA, "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 700, **options}}
         try:
             answer = requests.post(f"{self.url}/api/chat", json=body, timeout=timeout)
@@ -99,6 +114,13 @@ class Brain:
     def warm_up(self):
         """Load the model and read the prompt, so the first real request is quick."""
         self._chat([*START, {"role": "user", "content": "Hello"}], 300, num_predict=1)
+
+    def rest(self):
+        """Take the model out of memory."""
+        try:
+            requests.post(f"{self.url}/api/generate", json={"model": self.model, "keep_alive": 0}, timeout=3)
+        except requests.RequestException:
+            pass
 
     def think(self, text: str, history: list, waiting: str = "") -> dict:
         note = f"[{waiting}]\n" if waiting else ""

@@ -2,8 +2,8 @@
 // very end on a single blue -> cyan -> white ramp, so no other hue can appear.
 (() => {
   const canvas = document.getElementById("orb");
-  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
-  if (!gl) { window.orb = { set() {}, level() {}, lift() {} }; return; }
+  const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
+  if (!gl) { window.orb = { set() {}, level() {}, lift() {}, wake() {} }; return; }
   const halfFloat = !!gl.getExtension("EXT_color_buffer_float") || !!gl.getExtension("EXT_color_buffer_half_float");
 
   const NOISE = `
@@ -93,7 +93,7 @@
     float edge=smoothstep(1.,.62,length(vUV*2.-1.));
     I*=mix(mix(.12,1.,smoothstep(.12,.30,vUV.y)),edge,uCorner); // quiet behind the text
     vec3 c=1.-exp(-vec3(.30*I*I/(I+2.5),.86*I,1.5*I)); c*=.35+.65*c;
-    o=vec4(c,1.); }`;
+    o=vec4(c,mix(1.,max(c.g,c.b),uCorner)); }`   // in the corner, only the light itself covers what is behind;
 
   function program(v, f) {
     const p = gl.createProgram();
@@ -216,16 +216,20 @@
     gl.uniform1f(P.final.u.uCorner, corner ? 1 : 0); quad();
   }
 
-  let last = 0, frozen = false;
+  // Drawing costs power, so while idle it slows down, and in the corner it stops after a while.
+  let last = 0, frozen = false, asleep = false, quiet = 0;
+  function wake() { quiet = performance.now(); if (asleep) { asleep = false; last = quiet; requestAnimationFrame(frame); } }
   function frame(now) {
     if (frozen) return;
+    const idle = s.mode === "idle";
+    if (idle && now - quiet > 15000 && document.documentElement.classList.contains("corner")) { asleep = true; return; }
     requestAnimationFrame(frame);
-    const resting = s.mode === "idle" && document.documentElement.classList.contains("corner");
-    if (now - last < (resting ? 31 : 0)) return;           // half speed while idle in the corner
+    if (now - last < (idle ? 31 : 0)) return;
     step(Math.min(.05, (now - last) / 1000 || .016)); last = now; render();
   }
   window.orb = {
-    set(mode) { s.mode = mode; s.level = 0; },
+    wake,
+    set(mode) { s.mode = mode; s.level = 0; wake(); },
     level(v) { s.level = Math.max(0, Math.min(1, v)); },
     lift(on) { s.liftTo = on ? .24 : .06; },               // makes room for text underneath
     freeze() { frozen = true; }, advance(seconds) { for (let i = 0; i < seconds * 60; i++) step(1 / 60); render(); },

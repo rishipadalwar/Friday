@@ -12,7 +12,7 @@
     timer = setTimeout(() => {
       $("hud").classList.add("fading");
       timer = setTimeout(() => { $("heard").textContent = $("said").textContent = ""; friday.card([]); }, 600);
-    }, waiting ? 300000 : $("card").hidden ? 8000 : 20000);
+    }, waiting ? 300000 : Math.max($("card").hidden ? 8000 : 20000, 70 * $("said").textContent.length));
   }
 
   window.friday = {
@@ -29,7 +29,7 @@
       }
       rest();
     },
-    corner(on) { document.documentElement.classList.toggle("corner", on); if (on) $("text").blur(); },
+    corner(on) { document.documentElement.classList.toggle("corner", on); orb.wake(); if (on) $("text").blur(); },
   };
   friday.mode("loading");
 

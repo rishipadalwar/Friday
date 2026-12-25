@@ -1,4 +1,5 @@
 """The window, the tray icon, and the worker that listens, thinks and speaks."""
+import gc
 import json
 import logging
 import queue
@@ -61,14 +62,41 @@ class Worker(QObject):
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.settings, self.jobs = settings, queue.Queue()
         self.ears = self.voice = None
-        self.recording = False
+        self.recording = self.resting = False
         self._record = threading.Lock()
         data = config.data_dir()
         self.brain, self.calendar = Brain(settings.model), Calendar(data)
-        self.assistant = Assistant(self.brain, Desktop(), self.calendar, Contacts(data / "contacts", settings.country_code))
+        self.assistant = Assistant(self.brain, Desktop(), self.calendar, Contacts(data / "contacts", settings.country_code), settings=settings, tune=self.tune)
+
+    def wake(self):
+        """Load whatever was let go while idle. Called as you start to speak or type, so it overlaps with you."""
+        if not self.resting:
+            return
+        self.resting = False
+        parts = [self.brain.warm_up]
+        if self.ears:
+            parts.append(self.ears.wake)
+        if self.voice and self.settings.speak:
+            parts.append(self.voice.wake)
+        def load(part):
+            try:
+                part()
+            except Exception:                          # the request that follows reports it
+                log.exception("waking")
+        for part in parts:
+            threading.Thread(target=load, args=(part,), daemon=True).start()
+
+    def rest(self):
+        """Give back the memory of the speech and language models until they are needed."""
+        self.resting = True
+        for part in (self.ears, self.voice, self.brain):
+            if part:
+                part.rest()
+        gc.collect()
 
     # Called from other threads.
     def press(self):
+        self.wake()
         if self.voice:
             self.voice.hush()
         with self._record:
@@ -93,9 +121,19 @@ class Worker(QObject):
         self.jobs.put(("sound", sound))
 
     def typed(self, text: str):
+        self.wake()
         if self.voice:
             self.voice.hush()
         self.jobs.put(("text", text))
+
+    def tune(self, name: str, value):
+        """Change one of Friday's own settings now, and keep it for next time."""
+        setattr(self.settings, name, value)
+        config.save(name, value)
+        if name == "corner":
+            self.place.emit(True)
+        elif self.voice:
+            self.voice.tune(self.settings)
 
     def connect_calendar(self):
         self.jobs.put(("connect", None))
@@ -103,7 +141,12 @@ class Worker(QObject):
     def run(self):
         self._start_up()
         while True:
-            kind, value = self.jobs.get()
+            try:
+                kind, value = self.jobs.get(timeout=self.settings.rest_after * 60 or None)
+            except queue.Empty:
+                if not self.recording and not self.resting:
+                    self.rest()
+                continue
             try:
                 self._do(kind, value)
             except Exception:
@@ -114,7 +157,7 @@ class Worker(QObject):
         try:
             from .voice import Ears, Voice
             level = lambda v: self.show.emit("level", v)
-            self.voice = Voice(self.settings.voice, self.settings.voice_speed, level)
+            self.voice = Voice(self.settings.voice, self.settings.voice_speed, level, self.settings.volume)
             self.ears = Ears(level)
         except Exception:
             log.exception("speech")
@@ -172,7 +215,7 @@ class Worker(QObject):
         self.show.emit("waiting", self.assistant.waiting is not None)
         if reply.window:
             self.place.emit(reply.window == "corner")
-        if self.voice and not self.recording:
+        if self.voice and self.settings.speak and not self.recording:
             try:
                 self.voice.say(reply.say, lambda: self.show.emit("mode", "speaking"))
             except Exception:
@@ -188,8 +231,8 @@ class Window(QWebEngineView):
         self.loaded, self.caption = False, QRectF()
         self.setWindowTitle("Friday")
         self.setWindowFlags(Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
         self.setContextMenuPolicy(Qt.NoContextMenu)
-        self.page().setBackgroundColor(QColor("black"))
         self.channel, self.bridge = QWebChannel(), Bridge(self)
         self.channel.registerObject("app", self.bridge)
         self.page().setWebChannel(self.channel)
@@ -236,6 +279,8 @@ class Window(QWebEngineView):
 
     def place(self, corner: bool):
         self.corner = corner
+        # Black when full, see-through in the corner. Keep it out of the CSS: Chromium then stops clearing old frames.
+        self.page().setBackgroundColor(QColor(0, 0, 0, 0 if corner else 255))
         screen = self.screen()
         if corner:
             area, (wide, high) = screen.availableGeometry(), CORNER
@@ -279,4 +324,5 @@ def main() -> int:
     tray.setToolTip("Friday")
     tray.activated.connect(lambda why: window.place(False) if why == QSystemTrayIcon.Trigger else None)
     tray.show()
+    app.aboutToQuit.connect(window.worker.brain.rest)
     return app.exec()

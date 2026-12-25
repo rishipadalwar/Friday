@@ -11,6 +11,7 @@ A voice assistant for Windows that runs on your own PC. Hold **Ctrl + Space**, s
 | "What do I have tomorrow?" | Reads your calendar |
 | "Move the dentist to 6:30" or "Cancel the dentist" | Asks first, then changes your calendar |
 | "Write an email to my professor asking for two more days" | Opens Gmail with it filled in. You press Send |
+| "Reduce your volume", "don't speak, just text", "speak again", "talk slower", "change your voice" or "move to the top left" | Changes her own settings and remembers them |
 
 You can change a draft before it goes ("make it 20 minutes"), or say "no" to drop it. You can also type to Friday, or hold the orb with the mouse instead of the keys.
 
@@ -54,6 +55,8 @@ Friday can only do what is in the table. The language model picks from that fixe
 ## Settings
 
 `settings.toml` has the shortcut key, Friday's voice, the language model, the country code, and the corner the orb sits in. Restart Friday after a change.
+
+After 3 quiet minutes Friday frees the memory her models use, so the first reply after a break takes about 2 seconds longer. `rest_after` changes that, and 0 turns it off.
 
 ## Remove it
 

@@ -10,7 +10,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Callable
 
 from . import when
-from .brain import BrainError
+from .brain import VOICES, BrainError
 from .contacts import Contact
 from .desktop import DesktopError
 from .gcal import CalendarError, Event
@@ -32,6 +32,8 @@ APP_TITLES = {"whatsapp": "WhatsApp", "vscode": "VS Code", "brave": "Brave", "fi
 OPEN = re.compile(r"(?:(?:hey |ok |okay )?friday )?(?:please |can you |could you )?(?:open|launch|start)(?: up)?(?: my| the)? (.+?)(?: for me)?(?: please)?")
 CALLED = re.compile(r"\s*(?:(?:hey|hi|hello|ok|okay)[, ]+friday\b[,.!?]*|friday[,.!?]+|friday(?= (?:open|launch|send|tell|ask|message|text|schedule|add|set|what|play|search|find|write|cancel|move|remind|put|book|can|could|please|show|start|delete)\b))\s*", re.I)
 GROW = re.compile(r"(?:(?:hey )?friday )?(?:come back|full screen|fullscreen|get bigger|go (?:big|full screen))")
+MUTE = re.compile(POLITE + r"(?:(?:don't|do not|stop) (?:speak|speaking|talk|talking)(?: (?:to me|out loud|aloud|anymore|any more))?|mute(?: yourself)?|be quiet|be silent|(?:just |only )?text only|(?:just|only) text)(?: (?:and )?(?:just|only) (?:text|write|type))?(?: (?:me|please|friday|now|from now on))*")
+UNMUTE = re.compile(POLITE + r"(?:unmute(?: yourself)?|(?:speak|talk)(?: to me)? again|start (?:speaking|talking)(?: again)?|you can (?:speak|talk)(?: again| now)?)(?: (?:please|friday|now))*")
 SHRINK = re.compile(r"(?:(?:hey )?friday )?(?:minimi[sz]e|get smaller|go (?:small|away|to the corner)|shrink)")
 
 
@@ -64,7 +66,8 @@ def listed(items: list[str], last: str = "and") -> str:
 
 
 class Assistant:
-    def __init__(self, brain, desktop, calendar, contacts, now: Callable[[], datetime] = datetime.now):
+    def __init__(self, brain, desktop, calendar, contacts, now: Callable[[], datetime] = datetime.now, settings=None, tune: Callable = lambda name, value: None):
+        self.settings, self.tune = settings, tune
         self.brain, self.desktop, self.calendar, self.contacts, self.now = brain, desktop, calendar, contacts, now
         self.waiting: Waiting | None = None
         self.history: list[dict] = []
@@ -132,6 +135,10 @@ class Assistant:
             return Reply(f"It's {when.say_time(self.now())}.")
         if re.fullmatch(r"(?:what's|what is|tell me|what) (?:(?:the|today's) )?(?:date|day)(?: is it)?(?: today)?(?: please)?", said):
             return Reply(f"It's {when.say_day(self.now().date(), self.now().date()).removeprefix('today, ')}.")
+        if MUTE.fullmatch(said):
+            return self.do_set_speaking(False)
+        if UNMUTE.fullmatch(said):
+            return self.do_set_speaking(True)
         if GROW.fullmatch(said):
             return Reply("I'm here.", window="full")
         if SHRINK.fullmatch(said):
@@ -186,6 +193,52 @@ class Assistant:
 
     def do_reply(self, text: str) -> Reply:
         return Reply(text, self.waiting.card if self.waiting else [])
+
+    # ---- her own settings -------------------------------------------------
+
+    def _tuned(self, say: str) -> Reply:
+        return Reply(say, self.waiting.card if self.waiting else [])
+
+    def do_set_volume(self, change: str, percent: int) -> Reply:
+        now, heard = self.settings.volume, self._text.lower()
+        number = re.search(r"\b(\d{1,3})\b", heard)
+        if number and not re.search(r"\bby\b", heard):
+            level = int(number[1])
+        elif re.search(r"\b(full|max|maximum|loudest)\b", heard):
+            level = 100
+        elif re.search(r"\bhalf\b", heard):
+            level = 50
+        else:
+            step = int(number[1]) if number else 20
+            level = now + step if change == "up" else now - step
+        if number and level == 0:
+            return self.do_set_speaking(False)
+        level = max(5, min(100, level))
+        if level == now:
+            return self._tuned("I'm already as loud as I can go. You can turn up your PC's volume." if level == 100 else f"My volume is already {level} percent.")
+        self.tune("volume", level)
+        return self._tuned(f"My volume is now {level} percent." + ("" if self.settings.speak else " I'm still only writing, so say speak again to hear me."))
+
+    def do_set_speaking(self, speak: bool) -> Reply:
+        self.tune("speak", speak)
+        return self._tuned("Okay, I'll speak again." if speak else "Okay, just text from now on. Say speak again when you want my voice back.")
+
+    def do_set_voice(self, voice: str) -> Reply:
+        if voice == "another":
+            voice = VOICES[(VOICES.index(self.settings.voice) + 1) % len(VOICES)] if self.settings.voice in VOICES else VOICES[0]
+        self.tune("voice", voice)
+        return self._tuned(f"This is {voice.capitalize()}'s voice.")
+
+    def do_set_speed(self, change: str) -> Reply:
+        speed = 1.05 if change == "normal" else round(max(.7, min(1.6, self.settings.voice_speed + (.15 if change == "faster" else -.15))), 2)
+        if speed == self.settings.voice_speed:
+            return self._tuned("I'm already speaking at that speed.")
+        self.tune("voice_speed", speed)
+        return self._tuned({"faster": "I'll speak a bit faster.", "slower": "I'll speak a bit slower.", "normal": "Back to my normal speed."}[change])
+
+    def do_set_corner(self, corner: str) -> Reply:
+        self.tune("corner", corner)
+        return self._tuned(f"I've moved to the {corner.replace('-', ' ')}.")
 
     # ---- WhatsApp and email -----------------------------------------------
 

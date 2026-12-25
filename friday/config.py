@@ -1,5 +1,7 @@
 """Where Friday keeps things, and the settings you can change."""
+import json
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass, fields
@@ -34,6 +36,15 @@ model = "qwen3:8b"
 voice = "emma"
 voice_speed = 1.05
 
+# How loud Friday speaks, from 5 to 100. Your PC's own volume still applies.
+volume = 100
+
+# true to speak replies, false to only show them as text.
+speak = true
+
+# Free the memory Friday uses after this many quiet minutes. 0 keeps everything loaded.
+rest_after = 3
+
 # Added to phone numbers in your contacts that have no country code.
 country_code = "91"
 
@@ -48,6 +59,9 @@ class Config:
     model: str
     voice: str
     voice_speed: float
+    volume: int
+    speak: bool
+    rest_after: float
     country_code: str
     corner: str
 
@@ -59,3 +73,12 @@ def load() -> Config:
     values = tomllib.loads(DEFAULTS)
     values.update(tomllib.loads(path.read_text(encoding="utf-8-sig")))
     return Config(**{f.name: values[f.name] for f in fields(Config)})
+
+
+def save(name: str, value):
+    """Change one line of settings.toml and leave the rest, comments included, as it is."""
+    path = data_dir() / "settings.toml"
+    text = path.read_text(encoding="utf-8-sig") if path.exists() else DEFAULTS
+    line = f"{name} = {json.dumps(value)}"
+    text, found = re.subn(rf"(?m)^{name}[ \t]*=.*$", lambda _: line, text)
+    path.write_text(text if found else f"{text.rstrip()}\n\n{line}\n", encoding="utf-8")
