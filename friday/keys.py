@@ -17,6 +17,8 @@ for name, result, args in (
     ("IsIconic", w.BOOL, (w.HWND,)), ("IsWindowVisible", w.BOOL, (w.HWND,)), ("ShowWindow", w.BOOL, (w.HWND, ctypes.c_int)),
     ("GetWindowTextW", ctypes.c_int, (w.HWND, w.LPWSTR, ctypes.c_int)), ("GetWindowThreadProcessId", w.DWORD, (w.HWND, ctypes.POINTER(w.DWORD))),
     ("AttachThreadInput", w.BOOL, (w.DWORD, w.DWORD, w.BOOL)), ("BringWindowToTop", w.BOOL, (w.HWND,)),
+    ("EnumChildWindows", w.BOOL, (w.HWND, ctypes.c_void_p, w.LPARAM)), ("GetClassNameW", ctypes.c_int, (w.HWND, w.LPWSTR, ctypes.c_int)),
+    ("SendMessageTimeoutW", w.LPARAM, (w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.UINT, ctypes.c_void_p)),
     ("OpenClipboard", w.BOOL, (w.HWND,)), ("CloseClipboard", w.BOOL, ()), ("EmptyClipboard", w.BOOL, ()),
     ("GetClipboardData", w.HANDLE, (w.UINT,)), ("SetClipboardData", w.HANDLE, (w.UINT, w.HANDLE)),
     ("SetWindowPos", w.BOOL, (w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT)),
@@ -126,6 +128,18 @@ def focus(window) -> bool:
         user32.AttachThreadInput(here, front, False)
     time.sleep(.2)
     return foreground() == window
+
+
+def ask_for_page(window):
+    """Browsers describe a page to other programs only once one asks, which is what this message does."""
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def each(child, _):
+        name = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(child, name, 64)
+        if name.value == "Chrome_RenderWidgetHostHWND":
+            user32.SendMessageTimeoutW(child, 0x3D, 0, 1, 2, 1000, None)
+        return True
+    user32.EnumChildWindows(window, ctypes.cast(each, ctypes.c_void_p), 0)
 
 
 def float_on_top(window: int, on: bool):

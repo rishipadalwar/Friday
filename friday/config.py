@@ -45,6 +45,9 @@ speak = true
 # Free the memory Friday uses after this many quiet minutes. 0 keeps everything loaded.
 rest_after = 3
 
+# The programming language Friday writes when you don't name one.
+code_language = "c++"
+
 # Added to phone numbers in your contacts that have no country code.
 country_code = "91"
 
@@ -62,6 +65,7 @@ class Config:
     volume: int
     speak: bool
     rest_after: float
+    code_language: str
     country_code: str
     corner: str
 

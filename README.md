@@ -5,7 +5,9 @@ A voice assistant for Windows that runs on your own PC. Hold **Ctrl + Space**, s
 | Say | What happens |
 | --- | --- |
 | "Open VS Code" | Opens WhatsApp, VS Code, Brave, your files, YouTube, Gmail or your calendar |
-| "Play lo-fi music on YouTube" | Searches YouTube. Web searches work too |
+| "Play lo-fi music on YouTube" | Plays the top result. "Search YouTube for..." shows the results, and web searches work too |
+| "Play the first video" | Plays that video from the YouTube page that is open, or opens YouTube first |
+| "Open VS Code and write a doubly linked list" | Writes the code into a new file in `Documents\Friday code` and opens it in VS Code. C++ unless you name a language. It never runs the code |
 | "Tell Rahul I'll be ten minutes late" | Types it in WhatsApp and reads it back. It goes out when you say **"send"** |
 | "Schedule a dentist appointment on Tuesday at 5" | Checks for clashes, asks you to confirm, and adds it when you say **"yes"** |
 | "What do I have tomorrow?" | Reads your calendar |
@@ -48,7 +50,7 @@ This is a one-time sign-in, using a key that belongs to you.
 
 ## Privacy
 
-Speech, language and voice all run on your PC. Friday goes online only for what you ask: opening websites, WhatsApp, and Google Calendar. Contacts, settings and the Google sign-in are kept in `%APPDATA%\Friday`, outside this folder.
+Speech, language and voice all run on your PC. Friday goes online only for what you ask: opening websites, finding videos on YouTube, WhatsApp, and Google Calendar. Contacts, settings and the Google sign-in are kept in `%APPDATA%\Friday`, outside this folder.
 
 Friday can only do what is in the table. The language model picks from that fixed list and can't run anything else. "Send" and "yes" are checked by plain code, not by the model.
 

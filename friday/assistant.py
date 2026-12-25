@@ -31,6 +31,15 @@ APP_NAMES = {
 APP_TITLES = {"whatsapp": "WhatsApp", "vscode": "VS Code", "brave": "Brave", "files": "your files", "youtube": "YouTube", "gmail": "Gmail", "calendar": "your calendar"}
 OPEN = re.compile(r"(?:(?:hey |ok |okay )?friday )?(?:please |can you |could you )?(?:open|launch|start)(?: up)?(?: my| the)? (.+?)(?: for me)?(?: please)?")
 CALLED = re.compile(r"\s*(?:(?:hey|hi|hello|ok|okay)[, ]+friday\b[,.!?]*|friday[,.!?]+|friday(?= (?:open|launch|send|tell|ask|message|text|schedule|add|set|what|play|search|find|write|cancel|move|remind|put|book|can|could|please|show|start|delete)\b))\s*", re.I)
+SEVERAL = re.compile(r"\b(and|then|also|after|plus)\b|[,;]", re.I)
+# Opening the app is already part of these.
+REPEATED = {("vscode", "write_code"), ("youtube", "youtube_play"), ("youtube", "youtube_search")}
+PLACES = {w: n for n, pair in enumerate([("first", "1st"), ("second", "2nd"), ("third", "3rd"), ("fourth", "4th"), ("fifth", "5th")], 1) for w in pair}
+PICK = re.compile(POLITE + r"(?:(open|launch|start|go to)(?: up)? (?:youtube|you tube) (?:and |then |and then ))?(?:play|open|click|click on|start) (?:the )?(" + "|".join(PLACES) + r"|top|a|any|some|random)(?: random)? (?:video|one|result)s?(?: (?:on|from) (?:youtube|you tube|it|there|the page|the screen))?(?: please)?")
+# What you might call a language, its name for the model, and its file ending. The first match wins.
+LANGUAGES = [(r"c\+\+|cpp|c plus plus", "C++", ".cpp"), (r"c#|c sharp", "C#", ".cs"), (r"javascript|java script|js", "JavaScript", ".js"), (r"typescript|type script", "TypeScript", ".ts"),
+             (r"java", "Java", ".java"), (r"python", "Python", ".py"), (r"in c|c program|c code|c language", "C", ".c"), (r"html|css|web ?page|web ?site", "HTML", ".html"), (r"sql", "SQL", ".sql"),
+             (r"golang|in go", "Go", ".go"), (r"rust", "Rust", ".rs"), (r"php", "PHP", ".php"), (r"kotlin", "Kotlin", ".kt"), (r"power ?shell", "PowerShell", ".ps1")]
 GROW = re.compile(r"(?:(?:hey )?friday )?(?:come back|full screen|fullscreen|get bigger|go (?:big|full screen))")
 MUTE = re.compile(POLITE + r"(?:(?:don't|do not|stop) (?:speak|speaking|talk|talking)(?: (?:to me|out loud|aloud|anymore|any more))?|mute(?: yourself)?|be quiet|be silent|(?:just |only )?text only|(?:just|only) text)(?: (?:and )?(?:just|only) (?:text|write|type))?(?: (?:me|please|friday|now|from now on))*")
 UNMUTE = re.compile(POLITE + r"(?:unmute(?: yourself)?|(?:speak|talk)(?: to me)? again|start (?:speaking|talking)(?: again)?|you can (?:speak|talk)(?: again| now)?)(?: (?:please|friday|now))*")
@@ -66,8 +75,9 @@ def listed(items: list[str], last: str = "and") -> str:
 
 
 class Assistant:
-    def __init__(self, brain, desktop, calendar, contacts, now: Callable[[], datetime] = datetime.now, settings=None, tune: Callable = lambda name, value: None):
-        self.settings, self.tune = settings, tune
+    def __init__(self, brain, desktop, calendar, contacts, now: Callable[[], datetime] = datetime.now, settings=None, tune: Callable = lambda name, value: None,
+                 tell: Callable = lambda text: None):
+        self.settings, self.tune, self.tell = settings, tune, tell
         self.brain, self.desktop, self.calendar, self.contacts, self.now = brain, desktop, calendar, contacts, now
         self.waiting: Waiting | None = None
         self.history: list[dict] = []
@@ -135,6 +145,10 @@ class Assistant:
             return Reply(f"It's {when.say_time(self.now())}.")
         if re.fullmatch(r"(?:what's|what is|tell me|what) (?:(?:the|today's) )?(?:date|day)(?: is it)?(?: today)?(?: please)?", said):
             return Reply(f"It's {when.say_day(self.now().date(), self.now().date()).removeprefix('today, ')}.")
+        if m := PICK.fullmatch(said):
+            if m[1]:
+                self.desktop.open_app("youtube")
+            return self.do_youtube_pick(PLACES.get(m[2], 1))
         if MUTE.fullmatch(said):
             return self.do_set_speaking(False)
         if UNMUTE.fullmatch(said):
@@ -146,7 +160,27 @@ class Assistant:
         return None
 
     def _think(self, text: str) -> Reply:
-        action = self.brain.think(text, self.history[-8:], self.waiting.note if self.waiting else "")
+        steps = self.brain.think(text, self.history[-8:], self.waiting.note if self.waiting else "")
+        if not SEVERAL.search(text):                   # one request is one step, whatever the model adds
+            steps = steps[:1]
+        steps = [step for step, after in zip(steps, [*steps[1:], {}]) if (step.get("app"), after.get("action")) not in REPEATED]
+        self._text, before, replies, done = text, self.waiting, [], []
+        for action in steps:
+            if replies and self.waiting and self.waiting is not before:
+                replies.append(Reply("Then ask me for the rest."))
+                break
+            try:
+                replies.append(self._step(action))
+            except (DesktopError, CalendarError, BrainError) as problem:
+                if not replies:
+                    raise
+                replies.append(Reply(str(problem)))
+                break
+            done.append(action)
+        self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": json.dumps({"steps": done})}]
+        return Reply(" ".join(r.say for r in replies), next((r.card for r in reversed(replies) if r.card), []), next((r.window for r in reversed(replies) if r.window), ""))
+
+    def _step(self, action: dict) -> Reply:
         name = action["action"]
         # Small models sometimes call a correction to an unsaved event a change to a saved one.
         if self.waiting and self.waiting.action.get("action") == "calendar_add" and name == "calendar_change":
@@ -154,10 +188,7 @@ class Assistant:
             action = {"action": name, "repeat": old["repeat"], "day": action["new_day"] or action["day"], "start_time": action["new_time"] or old["start_time"],
                       "minutes": action["new_minutes"] or old["minutes"], "title": action["new_title"] or old["title"]}
             name = action["action"] = "calendar_add"
-        self._text = text
-        reply = getattr(self, "do_" + name)(**{k: v for k, v in action.items() if k != "action"})
-        self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": json.dumps(action)}]
-        return reply
+        return getattr(self, "do_" + name)(**{k: v for k, v in action.items() if k != "action"})
 
     def _said(self, phrase: str) -> bool:
         """Whether a phrase the model reports really came from you."""
@@ -183,6 +214,29 @@ class Assistant:
     def do_youtube_search(self, query: str) -> Reply:
         self.desktop.youtube(query)
         return Reply(f"Here's {query} on YouTube.", window="corner")
+
+    def do_youtube_play(self, query: str) -> Reply:
+        found = self.desktop.youtube_play(query)
+        return Reply(f"Playing {query}." if found else f"Here's {query} on YouTube.", window="corner")
+
+    def do_youtube_pick(self, number: int) -> Reply:
+        number = max(1, min(20, number))
+        self.desktop.youtube_pick(number)
+        return Reply("Playing it now.", window="corner")
+
+    def do_write_code(self, task: str, file_name: str) -> Reply:
+        language, ending = self._language(self._text) or self._language(self.settings.code_language) or ("C++", ".cpp")
+        self.tell(f"Writing it in {'C plus plus' if language == 'C++' else language}.")
+        code = self.brain.write_code(task, language)
+        name = re.sub(r"\W+", "_", file_name.lower()).strip("_")[:40] or "code"
+        if language == "Java" and (public := re.search(r"public (?:final )?class (\w+)", code)):
+            name = public[1]                           # Java insists on this
+        file = self.desktop.save_code(name, ending, code)
+        return Reply("Done, it's open in VS Code. I haven't run it.", [["File", file], ["Folder", "Documents, Friday code"]], "corner")
+
+    @staticmethod
+    def _language(text: str) -> tuple[str, str] | None:
+        return next(((name, ending) for pattern, name, ending in LANGUAGES if re.search(rf"(?<!\w)(?:{pattern})(?![\w+#])", text.lower())), None)
 
     def do_web_search(self, query: str) -> Reply:
         self.desktop.web_search(query)

@@ -15,7 +15,7 @@ class Brain:
     def __init__(self): self.next, self.notes = [], []
     def think(self, text, history, waiting=""):
         self.notes.append(waiting)
-        return self.next.pop(0)
+        return self.next[:]
 
 
 class Desktop:
@@ -25,6 +25,7 @@ class Desktop:
             if self.fail and name == "whatsapp_send":
                 raise DesktopError("not sent")
             self.log.append((name, *args, *kwargs.values()))
+            return "linked_list.cpp" if name == "save_code" else "A video" if name == "youtube_play" else None
         return call
 
 
@@ -263,3 +264,60 @@ def test_settings_keep_a_waiting_message_and_the_file(s, tmp_path):
     now = config.load()
     assert (now.voice, now.voice_speed, now.volume) == ("isabella", .9, 80) and path.read_text(encoding="utf-8").startswith("# mine\n")
     assert ask(s, "send").say == "Sent to Priya Nair."
+
+
+def did(f): return [e[0] for e in f.desktop.log]
+
+
+def test_two_steps_and_no_invented_ones(s):
+    yt, vs = {"action": "open_app", "app": "youtube"}, {"action": "open_app", "app": "vscode"}
+    assert ask(s, "open youtube and also my editor", yt, vs).say == "Opening YouTube. Opening VS Code." and did(s) == ["open_app", "open_app"]
+    s.desktop.log.clear()
+    ask(s, "launch my editor now", vs, yt)
+    assert did(s) == ["open_app"]
+
+
+def test_steps_stop_at_a_question(s):
+    r = ask(s, "message Priya hi and open brave", msg("Priya", "hi"), {"action": "open_app", "app": "brave"})
+    assert did(s) == ["whatsapp_draft"] and r.say.endswith("Then ask me for the rest.")
+
+
+@pytest.mark.parametrize("text, number, opens", [("play the first video", 1, False), ("Open YouTube and play the second video.", 2, True), ("open youtube and play a video", 1, True), ("click the third one", 3, False)])
+def test_plays_from_the_page(s, text, number, opens):
+    ask(s, text)
+    assert s.desktop.log == [("open_app", "youtube")] * opens + [("youtube_pick", number)]
+
+
+@pytest.mark.parametrize("text, language, ending", [("write a linked list", "C++", ".cpp"), ("write a linked list in Python", "Python", ".py"), ("write a C program for a stack", "C", ".c"),
+                                                     ("write it in c plus plus", "C++", ".cpp"), ("make a web page about cats", "HTML", ".html"), ("write a stack in JavaScript", "JavaScript", ".js"), ("write a stack in C++.", "C++", ".cpp")])
+def test_code_language(s, text, language, ending):
+    asked = []
+    s.brain.write_code = lambda task, lang: asked.append(lang) or "code\n"
+    ask(s, text, {"action": "write_code", "task": "x", "file_name": "Linked list!"})
+    assert asked == [language] and s.desktop.log == [("save_code", "linked_list", ending, "code\n")]
+
+
+def test_code_never_overwrites(tmp_path, monkeypatch):
+    from friday.desktop import Desktop as Real
+    d, opened = Real(), []
+    monkeypatch.setattr(d, "_documents", lambda: tmp_path)
+    monkeypatch.setattr(d, "_vscode", lambda: "code")
+    monkeypatch.setattr(d, "_start", lambda *a: opened.append(a[-1]))
+    assert [d.save_code("a", ".cpp", "1"), d.save_code("a", ".cpp", "2")] == ["a.cpp", "a_2.cpp"]
+    assert (tmp_path / "Friday code" / "a.cpp").read_text() == "1" and len(opened) == 2
+
+
+def test_youtube_reading():
+    from friday import youtube
+    y = "https://www.youtube.com/"
+    links = [y, y + "shorts/abcdefghijk", y + "watch?v=aaaaaaaaaaa&t=30s", y + "watch?v=bbbbbbbbbbb", y + "watch?v=bbbbbbbbbbb&pp=x", y + "watch?v=ccccccccccc&list=RD"]
+    assert [youtube.pick(links, n) for n in (1, 2, 3)] == [3, 5, None]
+    page = r'"promotedVideoRenderer":{"videoId":"adadadadada"} "videoRenderer":{"videoId":"realrealrea","thumbnail":{},"title":{"runs":[{"text":"A \"good\" song"}]'
+    assert youtube.top_result(page) == (y + "watch?v=realrealrea", 'A "good" song') and youtube.top_result("") is None
+
+
+def test_opening_the_app_is_part_of_the_job(s):
+    s.brain.write_code = lambda task, lang: "code\n"
+    ask(s, "open vs code and write a linked list", {"action": "open_app", "app": "vscode"}, {"action": "write_code", "task": "x", "file_name": "x"})
+    ask(s, "open youtube and play jazz", {"action": "open_app", "app": "youtube"}, {"action": "youtube_play", "query": "jazz"})
+    assert did(s) == ["save_code", "youtube_play"]

@@ -66,7 +66,7 @@ class Worker(QObject):
         self._record = threading.Lock()
         data = config.data_dir()
         self.brain, self.calendar = Brain(settings.model), Calendar(data)
-        self.assistant = Assistant(self.brain, Desktop(), self.calendar, Contacts(data / "contacts", settings.country_code), settings=settings, tune=self.tune)
+        self.assistant = Assistant(self.brain, Desktop(), self.calendar, Contacts(data / "contacts", settings.country_code), settings=settings, tune=self.tune, tell=self.tell)
 
     def wake(self):
         """Load whatever was let go while idle. Called as you start to speak or type, so it overlaps with you."""
@@ -125,6 +125,14 @@ class Worker(QObject):
         if self.voice:
             self.voice.hush()
         self.jobs.put(("text", text))
+
+    def tell(self, text: str):
+        """Say something while the work goes on."""
+        self.show.emit("said", text)
+        if self.voice and self.settings.speak and not self.recording:
+            self.voice.say(text, lambda: self.show.emit("mode", "speaking"))
+        if not self.recording:
+            self.show.emit("mode", "thinking")
 
     def tune(self, name: str, value):
         """Change one of Friday's own settings now, and keep it for next time."""

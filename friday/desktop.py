@@ -20,6 +20,7 @@ def _same(a: str, b: str) -> bool:
 
 
 class Desktop:
+    _opened = float("-inf")              # when a page was last opened
     WEB = {"youtube": "https://www.youtube.com/", "gmail": "https://mail.google.com/", "calendar": "https://calendar.google.com/"}
 
     # ---- finding and starting programs ------------------------------------
@@ -60,6 +61,7 @@ class Desktop:
 
     def browse(self, url: str):
         """Open a page in Brave, or in the default browser if Brave isn't installed."""
+        self._opened = time.monotonic()
         brave = self._brave()
         self._start(brave, url) if brave else webbrowser.open(url)
 
@@ -83,6 +85,49 @@ class Desktop:
 
     def youtube(self, query: str):
         self.browse("https://www.youtube.com/results?" + urlencode({"search_query": query}))
+
+    def youtube_play(self, query: str) -> str:
+        """Play the top result and return its title. Shows the results instead, and returns "", if YouTube can't be read."""
+        from . import youtube
+        found = youtube.search(query)
+        if not found:
+            self.youtube(query)
+            return ""
+        self.browse(found[0])
+        return found[1]
+
+    def youtube_pick(self, number: int):
+        """Play the nth video on the YouTube page that is open, opening YouTube first if it isn't."""
+        from . import youtube
+        if time.monotonic() - self._opened > 20 and not youtube.window():
+            self.browse(self.WEB["youtube"])
+        time.sleep(max(0, 2.5 - (time.monotonic() - self._opened)))        # let a page that was just opened replace the old one
+        if not youtube.play_from_page(number):
+            raise DesktopError("I can't see that video on the page. Tell me its name and I'll play it.")
+
+    def save_code(self, name: str, ending: str, code: str) -> str:
+        """Put code in a new file in Documents\\Friday code, open it in VS Code, and return the file's name. Never overwrites, never runs it."""
+        folder = self._documents() / "Friday code"
+        folder.mkdir(parents=True, exist_ok=True)
+        path, n = folder / f"{name}{ending}", 2
+        while path.exists():
+            path, n = folder / f"{name}_{n}{ending}", n + 1
+        path.write_text(code, encoding="utf-8")
+        editor = self._vscode()
+        if not editor:
+            raise DesktopError(f"I wrote {path.name} in your Friday code folder, but I can't find VS Code to open it.")
+        self._start(editor, str(path))
+        return path.name
+
+    def _documents(self) -> Path:
+        if WINDOWS:
+            import winreg
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+                    return Path(os.path.expandvars(winreg.QueryValueEx(key, "Personal")[0]))
+            except OSError:
+                pass
+        return Path.home() / "Documents"
 
     def web_search(self, query: str):
         self.browse("https://search.brave.com/search?" + urlencode({"q": query}))
